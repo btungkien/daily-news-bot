@@ -1,0 +1,8 @@
+flask
+supabase
+beautifulsoup4
+requests
+google-genai
+gunicorn
+python-dateutil
+python-dotenv

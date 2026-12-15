@@ -1,0 +1,1264 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daily News Bot — Tin tức AI, Alert Email & Tìm Mail Domain</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/vn.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+  <div class="max-w-5xl mx-auto px-4 py-7">
+    <!-- Header -->
+    <header class="mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="text-2xl sm:text-3xl font-bold text-slate-900">📰 Trợ Lý Tin Tức & Liên Hệ Doanh Nghiệp</h1>
+        <p class="text-slate-600 mt-1 text-sm">
+          Tìm kiếm & tóm tắt bài báo AI, tự động gửi tin tức mới qua Email và tra cứu Email/SĐT theo domain công ty.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <span class="px-2.5 py-1.5 rounded-full bg-slate-200 text-slate-700 font-medium">
+          DB: {{ storage_mode }}
+        </span>
+        <span class="px-2.5 py-1.5 rounded-full {{ 'bg-emerald-100 text-emerald-800' if has_ai else 'bg-amber-100 text-amber-800' }} font-medium">
+          {{ 'AI Gemini: Sẵn sàng' if has_ai else 'AI: Trích xuất nhanh' }}
+        </span>
+        <span class="px-2.5 py-1.5 rounded-full {{ 'bg-emerald-100 text-emerald-800' if email_ready else 'bg-amber-100 text-amber-800' }} font-medium">
+          {{ 'Email: ' + email_provider if email_ready else 'Email: Chưa cấu hình' }}
+        </span>
+      </div>
+    </header>
+
+    {% if alert_schema_error %}
+      <div class="mb-5 rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs text-amber-900">
+        <strong>Lưu ý cấu hình Supabase:</strong> {{ alert_schema_error }}
+      </div>
+    {% endif %}
+
+    <!-- Menu 3 chức năng chính -->
+    <nav class="bg-white rounded-2xl shadow-xs border border-slate-200 p-2 mb-6 grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <button
+        id="nav-tab-news"
+        type="button"
+        onclick="switchMainTab('news')"
+        class="flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition cursor-pointer"
+      >
+        🔍 Tìm kiếm và tóm tắt tin tức
+      </button>
+      <button
+        id="nav-tab-alerts"
+        type="button"
+        onclick="switchMainTab('alerts')"
+        class="flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition cursor-pointer"
+      >
+        ✉️ Cập nhật tin tức qua mail
+        <span
+          id="unread-badge"
+          class="{{ 'inline-flex' if unread_count > 0 else 'hidden' }} items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-rose-600 text-white text-[11px] font-bold"
+        >{{ unread_count }}</span>
+      </button>
+      <button
+        id="nav-tab-domain"
+        type="button"
+        onclick="switchMainTab('domain')"
+        class="flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition cursor-pointer"
+      >
+        🏢 Tìm kiếm mail theo domain
+      </button>
+    </nav>
+
+    <!-- ===================================================================== -->
+    <!-- CHỨC NĂNG 1: TÌM KIẾM VÀ TÓM TẮT TIN TỨC                             -->
+    <!-- ===================================================================== -->
+    <div id="panel-news" class="space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-5">
+        <div>
+          <span class="block text-sm font-semibold text-slate-800 mb-2">
+            1. Nguồn tìm kiếm bài viết
+          </span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              id="mode-google-btn"
+              type="button"
+              onclick="setSearchMode('google')"
+              class="flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition cursor-pointer"
+            >
+              🌐 Tự tìm trên Google theo từ khóa (Không cần link)
+            </button>
+            <button
+              id="mode-urls-btn"
+              type="button"
+              onclick="setSearchMode('urls')"
+              class="flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition cursor-pointer"
+            >
+              🔗 Quét từ danh sách link website cụ thể
+            </button>
+          </div>
+        </div>
+
+        <div id="urls-section" class="hidden">
+          <label for="urls" class="block text-sm font-semibold text-slate-800 mb-2">
+            Link website bài báo, tạp chí hoặc trang tin tức (mỗi dòng 1 link)
+          </label>
+          <textarea
+            id="urls"
+            rows="4"
+            placeholder="https://vnexpress.net/kinh-doanh&#10;https://bqlkkt.tayninh.gov.vn/kcn-dang-hoat-dong&#10;https://tuoitre.vn/rss/kinh-doanh.rss"
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >{{ urls_text }}</textarea>
+        </div>
+
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <label for="keywords" class="block text-sm font-semibold text-slate-800">
+              2. Từ khóa cần lọc (cách nhau bằng dấu phẩy hoặc xuống dòng)
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+              <input id="match-all" type="checkbox" onchange="saveFormPrefs()" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              <span>Bài viết phải chứa <strong>TẤT CẢ</strong> từ khóa</span>
+            </label>
+          </div>
+          <input
+            id="keywords"
+            type="text"
+            value=""
+            placeholder="dự án, kế hoạch, kinh tế, công nghiệp"
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm font-semibold text-slate-800">
+              3. Khung thời gian đăng bài (dd/mm/yyyy)
+            </span>
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+              <button type="button" onclick="applyPreset(0)" class="px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer">Hôm nay</button>
+              <button type="button" onclick="applyPreset(7)" class="px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer">7 ngày qua</button>
+              <button type="button" onclick="applyPreset(30)" class="px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer">30 ngày qua</button>
+              <button type="button" onclick="clearDates()" class="px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-600 cursor-pointer">Xóa ngày</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="from-date" class="block text-xs font-medium text-slate-600 mb-1">Từ ngày (dd/mm/yyyy)</label>
+              <input id="from-date" type="date" placeholder="dd/mm/yyyy" onchange="saveFormPrefs()" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer" />
+            </div>
+            <div>
+              <label for="to-date" class="block text-xs font-medium text-slate-600 mb-1">Đến ngày (dd/mm/yyyy)</label>
+              <input id="to-date" type="date" placeholder="dd/mm/yyyy" onchange="saveFormPrefs()" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer" />
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-100">
+          <div class="flex flex-wrap items-center gap-4 text-xs text-slate-600">
+            <div class="inline-flex items-center gap-2">
+              <label class="inline-flex items-center gap-1.5 font-medium text-slate-700 cursor-pointer select-none">
+                <input id="limit-enabled" type="checkbox" checked onchange="toggleLimitInput(); saveFormPrefs()" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                <span>Giới hạn số bài tối đa:</span>
+              </label>
+              <input
+                id="max-results"
+                type="number"
+                min="1"
+                max="500"
+                value="20"
+                onchange="saveFormPrefs()"
+                class="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-center focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400"
+              />
+              <span id="limit-hint" class="text-[11px] text-slate-400">bài</span>
+            </div>
+
+            <label id="scan-depth-wrap" class="hidden inline-flex items-center gap-2">
+              <span>Độ sâu quét web:</span>
+              <select id="scan-depth" onchange="saveFormPrefs()" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="quick">Nhanh (2 trang)</option>
+                <option value="standard" selected>Tiêu chuẩn (5 trang + RSS/Sitemap)</option>
+                <option value="deep">Quét sâu (10 trang - tìm bài cũ)</option>
+              </select>
+            </label>
+
+            <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input id="include-undated" type="checkbox" onchange="saveFormPrefs()" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              <span>Bao gồm bài không rõ ngày đăng</span>
+            </label>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 ml-auto">
+            <button
+              id="history-btn"
+              type="button"
+              onclick="toggleSearchHistory()"
+              class="border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-sm px-4 py-2.5 rounded-xl transition cursor-pointer"
+            >
+              🕘 Lịch sử tìm kiếm (<span id="history-count">{{ total_items }}</span>)
+            </button>
+            <button
+              id="search-btn"
+              type="button"
+              onclick="runSearch()"
+              class="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold text-sm px-5 py-2.5 rounded-xl transition flex items-center gap-2 cursor-pointer"
+            >
+              <svg id="spinner" class="hidden animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+              </svg>
+              <span id="btn-label">🔍 Tìm kiếm & Tóm tắt ngay</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="status-box" class="rounded-xl bg-slate-50 border border-slate-200/80 px-4 py-3 text-xs text-slate-600">
+          <div id="status-text">Nhập từ khóa (và khung ngày nếu cần) rồi bấm tìm kiếm. Kết quả được lưu tối đa 100 bài trong mục <strong>Lịch sử tìm kiếm</strong>.</div>
+          <div id="source-report-list" class="hidden mt-2 space-y-1 text-slate-500"></div>
+        </div>
+      </div>
+
+      <!-- Khung hiển thị kết quả vừa tìm HOẶC lịch sử tìm kiếm (ẩn mặc định) -->
+      <section id="search-results-panel" class="hidden space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl border border-slate-200 px-5 py-3.5">
+          <div>
+            <h2 id="results-panel-title" class="text-lg font-bold text-slate-900">🕘 Lịch sử tìm kiếm</h2>
+            <p id="results-panel-subtitle" class="text-xs text-slate-500"></p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onclick="clearArticles()"
+              class="text-xs px-3 py-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-700 font-medium cursor-pointer"
+            >
+              🗑️ Xóa lịch sử
+            </button>
+            <button
+              type="button"
+              onclick="closeSearchResultsPanel()"
+              class="text-xs px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-medium cursor-pointer"
+            >
+              ✕ Thu gọn
+            </button>
+          </div>
+        </div>
+
+        <div id="search-results-list" class="space-y-4"></div>
+        <div id="search-results-pagination" class="flex flex-wrap items-center justify-center gap-2 pt-2"></div>
+      </section>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- CHỨC NĂNG 2: CẬP NHẬT TIN TỨC QUA MAIL (HOÀN TOÀN TỰ ĐỘNG)            -->
+    <!-- ===================================================================== -->
+    <div id="panel-alerts" class="hidden space-y-6">
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-5">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-bold text-slate-900">✉️ Cập nhật tin tức tự động qua Email & Website</h2>
+            <p class="text-xs text-slate-600 mt-1">
+              Chỉ cần nhập Email + Từ khóa rồi bấm <strong>Theo dõi</strong>. Khi có bài viết mới, hệ thống tự động tóm tắt gửi về Email và lưu thông báo (tối đa 50 bài, quá 30 bài tự xóa bài cũ nhất).
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onclick="enableBrowserNotifications()"
+              class="text-xs px-3 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 font-medium cursor-pointer"
+            >
+              🖥️ Bật thông báo trình duyệt
+            </button>
+            <button
+              id="alert-history-btn"
+              type="button"
+              onclick="toggleAlertHistory()"
+              class="inline-flex items-center gap-1.5 text-xs px-3.5 py-2 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-semibold cursor-pointer"
+            >
+              📜 Lịch sử thông báo (<span id="notif-count">{{ alert_notifs|length }}</span>)
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end bg-slate-50 border border-slate-200/80 rounded-xl p-4">
+          <div class="md:col-span-5">
+            <div class="flex items-center justify-between mb-1">
+              <label for="alert-email" class="block text-xs font-semibold text-slate-700">Email nhận tin</label>
+              <button id="test-email-btn" type="button" onclick="sendTestEmail()" class="text-[11px] text-emerald-700 hover:underline font-medium cursor-pointer">
+                ✉️ Gửi mail thử
+              </button>
+            </div>
+            <input
+              id="alert-email"
+              type="email"
+              placeholder="tenban@gmail.com"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div class="md:col-span-5">
+            <label for="alert-keywords" class="block text-xs font-semibold text-slate-700 mb-1">
+              Từ khóa theo dõi (cách nhau dấu phẩy)
+            </label>
+            <input
+              id="alert-keywords"
+              type="text"
+              placeholder="dự án, khu công nghiệp, kinh tế"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div class="md:col-span-2">
+            <button
+              id="add-alert-btn"
+              type="button"
+              onclick="createAlertSubscription()"
+              class="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white font-semibold text-sm px-4 py-2.5 rounded-xl transition cursor-pointer"
+            >
+              🔔 Theo dõi
+            </button>
+          </div>
+        </div>
+
+        <div id="alert-status-text" class="hidden rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2.5 text-xs text-indigo-900"></div>
+
+        <!-- Danh sách theo dõi -->
+        <div>
+          <h3 class="text-sm font-bold text-slate-800 mb-2">
+            📋 Từ khóa & Email đang tự động theo dõi (<span id="sub-count">{{ alert_subs|length }}</span>)
+          </h3>
+          <div id="alert-subs-list" class="space-y-2">
+            {% if not alert_subs %}
+              <p class="text-xs text-slate-500">Chưa có từ khóa nào đang theo dõi.</p>
+            {% endif %}
+            {% for sub in alert_subs %}
+              <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs">
+                <div>
+                  <div class="font-semibold text-slate-800">
+                    🏷️ {{ sub.keywords }}
+                    <span class="ml-1.5 px-2 py-0.5 rounded-full text-[11px] {{ 'bg-emerald-100 text-emerald-800' if sub.is_active else 'bg-slate-200 text-slate-600' }}">
+                      {{ 'Tự động theo dõi' if sub.is_active else 'Tạm dừng' }}
+                    </span>
+                  </div>
+                  <div class="text-slate-500 mt-0.5">
+                    ✉️ {{ sub.email }}
+                    {% if sub.last_checked_at %} • Quét tự động gần nhất: {{ sub.last_checked_at[:16].replace('T', ' ') }}{% endif %}
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="toggleAlert({{ sub.id }}, {{ 'false' if sub.is_active else 'true' }})" class="px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer">
+                    {{ 'Tạm dừng' if sub.is_active else 'Bật lại' }}
+                  </button>
+                  <button type="button" onclick="deleteAlert({{ sub.id }})" class="px-2.5 py-1 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-700 cursor-pointer">
+                    Xóa
+                  </button>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <!-- Lịch sử thông báo (ẩn mặc định, bấm nút "Lịch sử thông báo" mới mở) -->
+        <div id="alert-history-panel" class="hidden pt-4 border-t border-slate-200 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">
+                📜 Lịch sử thông báo & gửi Email (<span id="notif-panel-count">{{ alert_notifs|length }}</span>)
+              </h3>
+              <p class="text-xs text-slate-500">Hiển thị chi tiết email đã gửi thành công, thất bại, tiêu đề, tóm tắt và link bài gốc.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="markAllNotificationsRead()" class="text-xs px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-blue-700 font-medium cursor-pointer">
+                ✓ Đánh dấu đã đọc tất cả
+              </button>
+              <button type="button" onclick="toggleAlertHistory(false)" class="text-xs px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-medium cursor-pointer">
+                ✕ Đóng
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-slate-500 font-medium">Lọc trạng thái:</span>
+            <button type="button" onclick="filterAlertHistory('all')" class="alert-filter-btn px-3 py-1 rounded-full bg-slate-800 text-white font-medium cursor-pointer" data-filter="all">Tất cả</button>
+            <button type="button" onclick="filterAlertHistory('success')" class="alert-filter-btn px-3 py-1 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium cursor-pointer" data-filter="success">✅ Gửi mail thành công</button>
+            <button type="button" onclick="filterAlertHistory('failed')" class="alert-filter-btn px-3 py-1 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium cursor-pointer" data-filter="failed">❌ Gửi mail thất bại / Chưa gửi</button>
+          </div>
+
+          <div id="alert-notifs-list" class="space-y-3 max-h-[580px] overflow-y-auto pr-1"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- CHỨC NĂNG 3: TÌM KIẾM MAIL THEO DOMAIN                                -->
+    <!-- ===================================================================== -->
+    <div id="panel-domain" class="hidden space-y-6">
+      <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-5">
+        <div>
+          <h2 class="text-xl font-bold text-slate-900">🏢 Tìm kiếm Email & Thông tin Liên hệ theo Domain</h2>
+          <p class="text-xs text-slate-600 mt-1">
+            Nhập tên miền công ty (ví dụ: <code>hungthinhland.com</code>). Hệ thống sẽ quét website công ty và các trang công khai để gom toàn bộ email đuôi <code>@domain</code>, số điện thoại liên quan và phân loại Phòng ban / Cá nhân.
+          </p>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <input
+            id="domain-input"
+            type="text"
+            placeholder="hungthinhland.com"
+            onkeydown="if(event.key==='Enter') runDomainSearch()"
+            class="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+          <button
+            id="domain-search-btn"
+            type="button"
+            onclick="runDomainSearch()"
+            class="bg-teal-600 hover:bg-teal-700 disabled:bg-teal-400 text-white font-semibold text-sm px-5 py-2.5 rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <svg id="domain-spinner" class="hidden animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+            </svg>
+            <span id="domain-btn-label">🔎 Tìm kiếm Email & SĐT</span>
+          </button>
+        </div>
+
+        <div id="domain-status-box" class="hidden rounded-xl bg-teal-50 border border-teal-200 px-4 py-3 text-xs text-teal-900"></div>
+
+        <div id="domain-results-wrap" class="hidden space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+            <div id="domain-summary-badges" class="flex flex-wrap items-center gap-2 text-xs"></div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="copyAllDomainEmails()" class="text-xs px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-medium cursor-pointer">
+                📋 Copy tất cả Email
+              </button>
+              <button type="button" onclick="exportDomainCsv()" class="text-xs px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-medium cursor-pointer">
+                ⬇️ Xuất CSV
+              </button>
+            </div>
+          </div>
+
+          <div id="domain-hotlines-box" class="hidden rounded-xl bg-slate-50 border border-slate-200 px-4 py-2.5 text-xs text-slate-700"></div>
+
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-slate-500 font-medium">Lọc nhanh:</span>
+            <button type="button" onclick="filterDomainContacts('all')" class="domain-filter-btn px-3 py-1 rounded-full bg-slate-800 text-white font-medium cursor-pointer" data-filter="all">Tất cả</button>
+            <button type="button" onclick="filterDomainContacts('Phòng ban')" class="domain-filter-btn px-3 py-1 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium cursor-pointer" data-filter="Phòng ban">🏢 Phòng ban</button>
+            <button type="button" onclick="filterDomainContacts('Cá nhân')" class="domain-filter-btn px-3 py-1 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium cursor-pointer" data-filter="Cá nhân">👤 Cá nhân</button>
+            <button type="button" onclick="filterDomainContacts('Chưa rõ')" class="domain-filter-btn px-3 py-1 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium cursor-pointer" data-filter="Chưa rõ">❓ Chưa rõ</button>
+          </div>
+
+          <div id="domain-contacts-list" class="space-y-3"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    let fromPicker = null;
+    let toPicker = null;
+    let currentMode = "google";
+    let currentMainTab = "news";
+    let lastKnownUnread = {{ unread_count }};
+    let lastDomainResult = null;
+    let currentDomainFilter = "all";
+
+    let searchResultsOpen = false;
+    let searchResultsMode = "history"; // 'history' | 'recent'
+    let displayedArticles = [];
+    let currentResultsPage = 1;
+    const RESULTS_PER_PAGE = 10;
+
+    let alertHistoryOpen = false;
+    let cachedNotifs = {{ alert_notifs|tojson }};
+    let currentAlertFilter = "all";
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function switchMainTab(tab) {
+      const valid = ["news", "alerts", "domain"];
+      currentMainTab = valid.includes(tab) ? tab : "news";
+      localStorage.setItem("news_main_tab", currentMainTab);
+
+      const activeTabCls = "bg-blue-600 text-white shadow-xs";
+      const idleTabCls = "text-slate-600 hover:bg-slate-100";
+
+      valid.forEach((t) => {
+        const btn = document.getElementById(`nav-tab-${t}`);
+        const panel = document.getElementById(`panel-${t}`);
+        if (t === currentMainTab) {
+          btn.className = `flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition cursor-pointer ${activeTabCls}`;
+          panel.classList.remove("hidden");
+        } else {
+          btn.className = `flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition cursor-pointer ${idleTabCls}`;
+          panel.classList.add("hidden");
+        }
+      });
+    }
+
+    function formatIsoLocal(dateObj) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+      const d = String(dateObj.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    function setSearchMode(mode) {
+      currentMode = mode === "urls" ? "urls" : "google";
+      localStorage.setItem("news_search_mode", currentMode);
+
+      const gBtn = document.getElementById("mode-google-btn");
+      const uBtn = document.getElementById("mode-urls-btn");
+      const urlsSec = document.getElementById("urls-section");
+      const depthWrap = document.getElementById("scan-depth-wrap");
+
+      const activeCls = "bg-blue-50 border-blue-500 text-blue-700 shadow-2xs";
+      const idleCls = "bg-white border-slate-300 text-slate-600 hover:bg-slate-50";
+
+      if (currentMode === "google") {
+        gBtn.className = `flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition cursor-pointer ${activeCls}`;
+        uBtn.className = `flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition cursor-pointer ${idleCls}`;
+        urlsSec.classList.add("hidden");
+        depthWrap.classList.add("hidden");
+      } else {
+        uBtn.className = `flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition cursor-pointer ${activeCls}`;
+        gBtn.className = `flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition cursor-pointer ${idleCls}`;
+        urlsSec.classList.remove("hidden");
+        depthWrap.classList.remove("hidden");
+      }
+    }
+
+    function toggleLimitInput() {
+      const enabled = document.getElementById("limit-enabled").checked;
+      const input = document.getElementById("max-results");
+      const hint = document.getElementById("limit-hint");
+      input.disabled = !enabled;
+      hint.textContent = enabled ? "bài" : "(Đang tắt — lấy tất cả)";
+    }
+
+    function initApp() {
+      const savedFrom = localStorage.getItem("news_from_date") || "";
+      const savedTo = localStorage.getItem("news_to_date") || "";
+
+      if (window.flatpickr) {
+        const localeOpt = (window.flatpickr.l10ns && window.flatpickr.l10ns.vn) ? window.flatpickr.l10ns.vn : "default";
+        const commonOpts = {
+          dateFormat: "Y-m-d",
+          altInput: true,
+          altFormat: "d/m/Y",
+          allowInput: true,
+          locale: localeOpt,
+          onChange: () => saveFormPrefs(),
+        };
+        fromPicker = flatpickr("#from-date", { ...commonOpts, defaultDate: savedFrom || null });
+        toPicker = flatpickr("#to-date", { ...commonOpts, defaultDate: savedTo || null });
+      } else {
+        if (savedFrom) document.getElementById("from-date").value = savedFrom;
+        if (savedTo) document.getElementById("to-date").value = savedTo;
+      }
+
+      document.getElementById("include-undated").checked = localStorage.getItem("news_include_undated") === "true";
+      document.getElementById("match-all").checked = localStorage.getItem("news_match_all") === "true";
+
+      const savedLimitEnabled = localStorage.getItem("news_limit_enabled");
+      document.getElementById("limit-enabled").checked = savedLimitEnabled === null ? true : savedLimitEnabled === "true";
+
+      const savedMax = localStorage.getItem("news_max_results");
+      if (savedMax) document.getElementById("max-results").value = savedMax;
+      toggleLimitInput();
+
+      const savedDepth = localStorage.getItem("news_scan_depth");
+      if (savedDepth) document.getElementById("scan-depth").value = savedDepth;
+
+      const savedAlertEmail = localStorage.getItem("news_alert_email");
+      if (savedAlertEmail) document.getElementById("alert-email").value = savedAlertEmail;
+
+      const savedMode = localStorage.getItem("news_search_mode");
+      const hasUrls = Boolean(document.getElementById("urls").value.trim());
+      setSearchMode(savedMode || (hasUrls ? "urls" : "google"));
+
+      const savedTab = localStorage.getItem("news_main_tab") || "news";
+      switchMainTab(savedTab);
+    }
+
+    function setDates(fromIso, toIso) {
+      if (fromPicker && toPicker) {
+        fromPicker.setDate(fromIso || null, true);
+        toPicker.setDate(toIso || null, true);
+      } else {
+        document.getElementById("from-date").value = fromIso;
+        document.getElementById("to-date").value = toIso;
+      }
+      saveFormPrefs();
+    }
+
+    function applyPreset(daysAgo) {
+      const end = new Date();
+      const start = new Date();
+      start.setDate(end.getDate() - daysAgo);
+      setDates(formatIsoLocal(start), formatIsoLocal(end));
+    }
+
+    function clearDates() {
+      setDates("", "");
+    }
+
+    function saveFormPrefs() {
+      localStorage.setItem("news_from_date", document.getElementById("from-date").value);
+      localStorage.setItem("news_to_date", document.getElementById("to-date").value);
+      localStorage.setItem("news_include_undated", document.getElementById("include-undated").checked);
+      localStorage.setItem("news_match_all", document.getElementById("match-all").checked);
+      localStorage.setItem("news_scan_depth", document.getElementById("scan-depth").value);
+      localStorage.setItem("news_limit_enabled", document.getElementById("limit-enabled").checked);
+      localStorage.setItem("news_max_results", document.getElementById("max-results").value);
+    }
+
+    initApp();
+
+    // ---------------- Tab 1: Tìm kiếm tin tức & Lịch sử ----------------
+
+    function renderArticleCards(articles, pageNum) {
+      const listEl = document.getElementById("search-results-list");
+      const pagEl = document.getElementById("search-results-pagination");
+      const total = articles.length;
+      const totalPages = Math.max(1, Math.ceil(total / RESULTS_PER_PAGE));
+      currentResultsPage = Math.max(1, Math.min(totalPages, pageNum));
+
+      if (total === 0) {
+        listEl.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">Chưa có bài viết nào trong mục này.</div>`;
+        pagEl.innerHTML = "";
+        return;
+      }
+
+      const start = (currentResultsPage - 1) * RESULTS_PER_PAGE;
+      const pageItems = articles.slice(start, start + RESULTS_PER_PAGE);
+
+      listEl.innerHTML = pageItems.map((art) => {
+        const kwBadges = (art.matched_keywords || "")
+          .split(",")
+          .map((k) => k.trim())
+          .filter(Boolean)
+          .map((k) => `<span class="text-xs bg-amber-100 text-amber-800 font-medium px-2.5 py-0.5 rounded-full">#${escapeHtml(k)}</span>`)
+          .join("");
+        return `
+          <article class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 mb-2">
+              <span class="font-semibold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-md">${escapeHtml(art.source_name || "Web")}</span>
+              <span class="font-medium text-slate-600">🕒 Đăng lúc: ${escapeHtml(art.formatted_date || "Không rõ ngày đăng")}</span>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900 mb-2">${escapeHtml(art.title)}</h3>
+            ${kwBadges ? `<div class="mb-3 flex flex-wrap gap-1.5">${kwBadges}</div>` : ""}
+            <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-4 text-sm text-slate-700 whitespace-pre-line leading-relaxed mb-4">${escapeHtml(art.summary || "")}</div>
+            <a href="${escapeHtml(art.link)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-sm font-semibold text-blue-600 hover:text-blue-800">
+              Xem bài viết gốc ↗
+            </a>
+          </article>`;
+      }).join("");
+
+      if (totalPages <= 1) {
+        pagEl.innerHTML = "";
+      } else {
+        let btns = "";
+        if (currentResultsPage > 1) {
+          btns += `<button type="button" onclick="gotoResultsPage(${currentResultsPage - 1})" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-700 cursor-pointer">← Trang trước</button>`;
+        }
+        for (let p = 1; p <= totalPages; p++) {
+          if (p === currentResultsPage) {
+            btns += `<span class="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">${p}</span>`;
+          } else {
+            btns += `<button type="button" onclick="gotoResultsPage(${p})" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-700 cursor-pointer">${p}</button>`;
+          }
+        }
+        if (currentResultsPage < totalPages) {
+          btns += `<button type="button" onclick="gotoResultsPage(${currentResultsPage + 1})" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-700 cursor-pointer">Trang sau →</button>`;
+        }
+        pagEl.innerHTML = btns;
+      }
+    }
+
+    function gotoResultsPage(p) {
+      renderArticleCards(displayedArticles, p);
+      document.getElementById("search-results-panel").scrollIntoView({ behavior: "smooth" });
+    }
+
+    function openSearchResultsPanel(title, subtitle, articles) {
+      searchResultsOpen = true;
+      displayedArticles = articles || [];
+      document.getElementById("results-panel-title").textContent = title;
+      document.getElementById("results-panel-subtitle").textContent = subtitle;
+      document.getElementById("search-results-panel").classList.remove("hidden");
+      renderArticleCards(displayedArticles, 1);
+    }
+
+    function closeSearchResultsPanel() {
+      searchResultsOpen = false;
+      document.getElementById("search-results-panel").classList.add("hidden");
+    }
+
+    async function toggleSearchHistory() {
+      if (searchResultsOpen && searchResultsMode === "history") {
+        closeSearchResultsPanel();
+        return;
+      }
+      searchResultsMode = "history";
+      try {
+        const res = await fetch("/api/articles");
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          alert(data.error || "Không tải được lịch sử tìm kiếm.");
+          return;
+        }
+        document.getElementById("history-count").textContent = data.total;
+        openSearchResultsPanel(
+          `🕘 Lịch sử tìm kiếm (${data.total}/100 bài)`,
+          "Lưu tối đa 100 bài viết gần nhất (vượt quá 100 bài sẽ tự động xóa bài cũ nhất).",
+          data.articles || []
+        );
+      } catch (e) {
+        alert("Lỗi tải lịch sử: " + e.message);
+      }
+    }
+
+    function renderReports(reports) {
+      const listEl = document.getElementById("source-report-list");
+      if (!reports || reports.length === 0) {
+        listEl.classList.add("hidden");
+        listEl.innerHTML = "";
+        return;
+      }
+      listEl.classList.remove("hidden");
+      listEl.innerHTML = reports.map((r) => {
+        if (r.error) return `<div class="text-rose-600">• <strong>${escapeHtml(r.source)}</strong>: Lỗi - ${escapeHtml(r.error)}</div>`;
+        if (r.note) return `<div>• <strong>${escapeHtml(r.source)}</strong>: ${escapeHtml(r.note)}</div>`;
+        return `<div>• <strong>${escapeHtml(r.source)}</strong>: Tìm thấy ${r.discovered} link → quét ${r.scanned}, lọc khớp <strong>${r.matched}</strong> (loại ${r.skipped_date} ngoài ngày, ${r.skipped_undated} không rõ ngày, ${r.skipped_keyword} không khớp từ khóa)</div>`;
+      }).join("");
+    }
+
+    async function pollJob(jobId) {
+      const statusEl = document.getElementById("status-text");
+      while (true) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const res = await fetch(`/search/status/${jobId}`);
+        const state = await res.json();
+        if (!res.ok) throw new Error(state.error || "Không kiểm tra được trạng thái.");
+        statusEl.textContent = state.progress_text || "Đang xử lý...";
+        renderReports(state.source_reports);
+
+        if (state.status === "done") {
+          let msg = `Đã quét ${state.scanned} bài, lọc và tóm tắt ${state.matched} bài phù hợp (loại ${state.skipped_date} bài ngoài khung ngày, ${state.skipped_undated} bài không rõ ngày).`;
+          if (state.errors && state.errors.length > 0) msg += " Lưu ý: " + state.errors.join("; ");
+          statusEl.textContent = msg;
+
+          // Cập nhật bộ đếm lịch sử và hiển thị ngay kết quả vừa tìm được
+          const histRes = await fetch("/api/articles");
+          if (histRes.ok) {
+            const histData = await histRes.json();
+            if (histData.ok) document.getElementById("history-count").textContent = histData.total;
+          }
+          searchResultsMode = "recent";
+          openSearchResultsPanel(
+            `📌 Kết quả vừa tìm kiếm (${(state.results || []).length} bài)`,
+            "Các bài viết này đã được lưu vào Lịch sử tìm kiếm.",
+            state.results || []
+          );
+          return;
+        }
+        if (state.status === "error") throw new Error(state.error || "Có lỗi xảy ra khi tìm kiếm.");
+      }
+    }
+
+    async function runSearch() {
+      saveFormPrefs();
+      const urls = currentMode === "google" ? "" : document.getElementById("urls").value;
+      const keywords = document.getElementById("keywords").value;
+      const from_date = document.getElementById("from-date").value;
+      const to_date = document.getElementById("to-date").value;
+      const include_undated = document.getElementById("include-undated").checked;
+      const match_all = document.getElementById("match-all").checked;
+      const scan_depth = document.getElementById("scan-depth").value;
+      const limit_enabled = document.getElementById("limit-enabled").checked;
+      const max_results = limit_enabled ? (parseInt(document.getElementById("max-results").value, 10) || 20) : null;
+
+      const btn = document.getElementById("search-btn");
+      const spinner = document.getElementById("spinner");
+      const label = document.getElementById("btn-label");
+      const status = document.getElementById("status-text");
+
+      btn.disabled = true;
+      spinner.classList.remove("hidden");
+      label.textContent = currentMode === "google" ? "Đang tìm trên Google & tóm tắt AI..." : "Đang quét bài viết & tóm tắt AI...";
+      status.textContent = "Đang gửi yêu cầu tìm kiếm...";
+      renderReports([]);
+
+      try {
+        const res = await fetch("/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            search_mode: currentMode,
+            urls,
+            keywords,
+            from_date,
+            to_date,
+            include_undated,
+            match_all,
+            scan_depth,
+            limit_enabled,
+            max_results,
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          alert(data.error || "Có lỗi xảy ra khi tìm kiếm.");
+          status.textContent = data.error || "Tìm kiếm thất bại.";
+        } else {
+          await pollJob(data.job_id);
+        }
+      } catch (err) {
+        alert("Lỗi: " + err.message);
+        status.textContent = "Lỗi: " + err.message;
+      } finally {
+        btn.disabled = false;
+        spinner.classList.add("hidden");
+        label.textContent = "🔍 Tìm kiếm & Tóm tắt ngay";
+      }
+    }
+
+    async function clearArticles() {
+      if (!confirm("Xóa toàn bộ lịch sử tìm kiếm hiện tại?")) return;
+      await fetch("/clear-articles", { method: "POST" });
+      document.getElementById("history-count").textContent = "0";
+      displayedArticles = [];
+      renderArticleCards([], 1);
+    }
+
+    // ---------------- Tab 2: Cập nhật tin tức qua mail & Lịch sử thông báo ----------------
+
+    async function enableBrowserNotifications() {
+      if (!("Notification" in window)) {
+        alert("Trình duyệt này không hỗ trợ Notification API.");
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      if (perm === "granted") {
+        new Notification("Đã bật thông báo News Alert!", {
+          body: "Bạn sẽ nhận thông báo ngay trên trình duyệt khi có bài viết mới.",
+        });
+      } else {
+        alert("Bạn chưa cấp quyền thông báo cho trình duyệt.");
+      }
+    }
+
+    function toggleAlertHistory(forceState) {
+      const panel = document.getElementById("alert-history-panel");
+      alertHistoryOpen = typeof forceState === "boolean" ? forceState : !alertHistoryOpen;
+      if (alertHistoryOpen) {
+        panel.classList.remove("hidden");
+        renderAlertHistoryList();
+        refreshAlerts();
+      } else {
+        panel.classList.add("hidden");
+      }
+    }
+
+    function filterAlertHistory(filterType) {
+      currentAlertFilter = filterType;
+      document.querySelectorAll(".alert-filter-btn").forEach((btn) => {
+        if (btn.dataset.filter === filterType) {
+          btn.className = "alert-filter-btn px-3 py-1 rounded-full bg-slate-800 text-white font-medium cursor-pointer";
+        } else {
+          btn.className = "alert-filter-btn px-3 py-1 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium cursor-pointer";
+        }
+      });
+      renderAlertHistoryList();
+    }
+
+    function renderAlertHistoryList() {
+      const notifsEl = document.getElementById("alert-notifs-list");
+      const list = (cachedNotifs || []).filter((n) => {
+        if (currentAlertFilter === "success") return Boolean(n.email_sent);
+        if (currentAlertFilter === "failed") return !n.email_sent;
+        return true;
+      });
+      document.getElementById("notif-panel-count").textContent = list.length;
+
+      if (list.length === 0) {
+        notifsEl.innerHTML = `<p class="text-xs text-slate-500 py-4 text-center">Không có thông báo nào trong mục này.</p>`;
+        return;
+      }
+
+      notifsEl.innerHTML = list.map((n) => {
+        const cardCls = !n.is_read ? "border-indigo-200 bg-indigo-50/40" : "border-slate-200 bg-white";
+        const newBadge = !n.is_read ? `<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">MỚI</span>` : "";
+        let mailBadge = "";
+        if (n.email_sent) {
+          mailBadge = `<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">✅ Gửi mail thành công → ${escapeHtml(n.email)}</span>`;
+        } else if (n.email_error) {
+          mailBadge = `<span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 font-semibold">❌ Gửi mail thất bại (${escapeHtml(n.email)}): ${escapeHtml(n.email_error)}</span>`;
+        } else {
+          mailBadge = `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">⚠️ Chưa gửi được mail → ${escapeHtml(n.email)}</span>`;
+        }
+        const kwBadge = n.keyword_query ? `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">#${escapeHtml(n.keyword_query)}</span>` : "";
+        const sumHtml = n.summary ? `<div class="bg-slate-50 border border-slate-200/70 rounded-lg p-3 text-slate-700 whitespace-pre-line leading-relaxed">${escapeHtml(n.summary)}</div>` : "";
+        return `
+          <div class="rounded-xl border ${cardCls} p-4 text-xs space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${newBadge}
+                <span class="font-semibold text-blue-700">${escapeHtml(n.source_name || "Tin mới")}</span>
+                <span class="text-slate-400">•</span>
+                <span class="text-slate-500">${escapeHtml(n.formatted_date || "")}</span>
+                ${kwBadge}
+              </div>
+              ${mailBadge}
+            </div>
+            <div class="text-sm font-bold text-slate-900">${escapeHtml(n.title)}</div>
+            ${sumHtml}
+            <div>
+              <a href="${escapeHtml(n.link)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 font-semibold text-blue-600 hover:text-blue-800">
+                Xem bài viết gốc ↗
+              </a>
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    function renderAlertState(data) {
+      const badge = document.getElementById("unread-badge");
+      const unread = data.unread_count || 0;
+      badge.textContent = unread;
+      if (unread > 0) {
+        badge.classList.remove("hidden");
+        badge.classList.add("inline-flex");
+      } else {
+        badge.classList.add("hidden");
+        badge.classList.remove("inline-flex");
+      }
+
+      if (unread > lastKnownUnread && "Notification" in window && Notification.permission === "granted") {
+        const newest = (data.notifications || [])[0];
+        if (newest) new Notification(`Tin mới (${newest.keyword_query})`, { body: newest.title });
+      }
+      lastKnownUnread = unread;
+
+      const subs = data.subscriptions || [];
+      document.getElementById("sub-count").textContent = subs.length;
+      const subsEl = document.getElementById("alert-subs-list");
+      if (subs.length === 0) {
+        subsEl.innerHTML = `<p class="text-xs text-slate-500">Chưa có từ khóa nào đang theo dõi.</p>`;
+      } else {
+        subsEl.innerHTML = subs.map((s) => {
+          const checkedStr = s.last_checked_at ? ` • Quét tự động gần nhất: ${escapeHtml(s.last_checked_at.slice(0, 16).replace("T", " "))}` : "";
+          const badgeCls = s.is_active ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600";
+          const statusTxt = s.is_active ? "Tự động theo dõi" : "Tạm dừng";
+          const toggleLabel = s.is_active ? "Tạm dừng" : "Bật lại";
+          return `
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs">
+              <div>
+                <div class="font-semibold text-slate-800">
+                  🏷️ ${escapeHtml(s.keywords)}
+                  <span class="ml-1.5 px-2 py-0.5 rounded-full text-[11px] ${badgeCls}">${statusTxt}</span>
+                </div>
+                <div class="text-slate-500 mt-0.5">✉️ ${escapeHtml(s.email)}${checkedStr}</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="toggleAlert(${s.id}, ${!s.is_active})" class="px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer">${toggleLabel}</button>
+                <button type="button" onclick="deleteAlert(${s.id})" class="px-2.5 py-1 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-700 cursor-pointer">Xóa</button>
+              </div>
+            </div>`;
+        }).join("");
+      }
+
+      cachedNotifs = data.notifications || [];
+      document.getElementById("notif-count").textContent = cachedNotifs.length;
+      if (alertHistoryOpen) {
+        renderAlertHistoryList();
+      }
+    }
+
+    async function refreshAlerts() {
+      try {
+        const res = await fetch("/api/alerts");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.ok) renderAlertState(data);
+      } catch (_) {}
+    }
+
+    async function pollAlertJob(jobId) {
+      const statusBox = document.getElementById("alert-status-text");
+      statusBox.classList.remove("hidden");
+      while (true) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const res = await fetch(`/search/status/${jobId}`);
+        const state = await res.json();
+        statusBox.textContent = state.progress_text || "Đang đồng bộ bài viết mới...";
+        if (state.status === "done") {
+          let txt = state.progress_text;
+          if (state.email_errors && state.email_errors.length > 0) {
+            txt += " (Lưu ý gửi mail: " + state.email_errors.join("; ") + ")";
+          }
+          statusBox.textContent = txt;
+          await refreshAlerts();
+          return;
+        }
+        if (state.status === "error") {
+          statusBox.textContent = "Lỗi theo dõi: " + (state.error || "Không xác định");
+          return;
+        }
+      }
+    }
+
+    async function sendTestEmail() {
+      const email = document.getElementById("alert-email").value.trim();
+      const statusBox = document.getElementById("alert-status-text");
+      const btn = document.getElementById("test-email-btn");
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/alerts/test-email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        });
+        const data = await res.json();
+        statusBox.classList.remove("hidden");
+        if (!res.ok || !data.ok) {
+          statusBox.textContent = "Lỗi gửi mail thử: " + (data.error || "Không xác định");
+          alert(data.error || "Không gửi được mail thử.");
+        } else {
+          statusBox.textContent = `✓ Đã gửi email kiểm tra thành công tới ${email} qua ${data.provider}!`;
+        }
+      } catch (e) {
+        alert("Lỗi kết nối: " + e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function createAlertSubscription() {
+      const email = document.getElementById("alert-email").value.trim();
+      const keywords = document.getElementById("alert-keywords").value.trim();
+      localStorage.setItem("news_alert_email", email);
+
+      const btn = document.getElementById("add-alert-btn");
+      const statusBox = document.getElementById("alert-status-text");
+      btn.disabled = true;
+
+      try {
+        const res = await fetch("/api/alerts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, keywords, max_results: 10, run_now: true }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          alert(data.error || "Không thể đăng ký theo dõi.");
+          return;
+        }
+        statusBox.classList.remove("hidden");
+        statusBox.textContent = "✓ Đã bật theo dõi tự động! Đang tìm bài viết mới nhất để gửi về email và lưu vào lịch sử thông báo...";
+        await refreshAlerts();
+        if (data.job_id) await pollAlertJob(data.job_id);
+      } catch (e) {
+        alert("Lỗi kết nối: " + e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function toggleAlert(subId, nextActive) {
+      const res = await fetch(`/api/alerts/${subId}/toggle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_active: nextActive }),
+      });
+      if (res.ok) await refreshAlerts();
+    }
+
+    async function deleteAlert(subId) {
+      if (!confirm("Xóa từ khóa theo dõi này?")) return;
+      const res = await fetch(`/api/alerts/${subId}`, { method: "DELETE" });
+      if (res.ok) await refreshAlerts();
+    }
+
+    async function markAllNotificationsRead() {
+      const res = await fetch("/api/alerts/notifications/read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (res.ok) await refreshAlerts();
+    }
+
+    // Tự động đồng bộ thông báo mới mỗi 30 giây
+    setInterval(refreshAlerts, 30000);
+
+    // ---------------- Tab 3: Tìm kiếm mail theo domain ----------------
+
+    function filterDomainContacts(cat) {
+      currentDomainFilter = cat;
+      document.querySelectorAll(".domain-filter-btn").forEach((btn) => {
+        if (btn.dataset.filter === cat) {
+          btn.className = "domain-filter-btn px-3 py-1 rounded-full bg-slate-800 text-white font-medium cursor-pointer";
+        } else {
+          btn.className = "domain-filter-btn px-3 py-1 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 font-medium cursor-pointer";
+        }
+      });
+      renderDomainContacts();
+    }
+
+    function renderDomainContacts() {
+      if (!lastDomainResult) return;
+      const listEl = document.getElementById("domain-contacts-list");
+      const allContacts = lastDomainResult.contacts || [];
+      const filtered = currentDomainFilter === "all"
+        ? allContacts
+        : allContacts.filter((c) => c.category === currentDomainFilter);
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="rounded-xl border border-slate-200 p-6 text-center text-xs text-slate-500">Không có email nào thuộc nhóm này.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((c) => {
+        let badgeCls = "bg-slate-100 text-slate-700";
+        let icon = "❓";
+        if (c.category === "Phòng ban") {
+          badgeCls = "bg-blue-100 text-blue-800";
+          icon = "🏢";
+        } else if (c.category === "Cá nhân") {
+          badgeCls = "bg-purple-100 text-purple-800";
+          icon = "👤";
+        }
+        const phonesHtml = (c.phones && c.phones.length > 0)
+          ? c.phones.map((p) => `<span class="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium">📞 ${escapeHtml(p)}</span>`).join(" ")
+          : `<span class="text-slate-400">Chưa thấy SĐT đi kèm trực tiếp</span>`;
+        const sourcesHtml = (c.source_urls || []).map((u) =>
+          `<a href="${escapeHtml(u)}" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline truncate max-w-xs inline-block align-bottom">${escapeHtml(u)}</a>`
+        ).join(" • ");
+        const ctxHtml = c.context ? `<div class="text-slate-500 bg-slate-50 rounded-lg px-3 py-2 mt-2">${escapeHtml(c.context)}</div>` : "";
+
+        return `
+          <div class="rounded-xl border border-slate-200 p-4 text-xs space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-bold text-slate-900 select-all">${escapeHtml(c.email)}</span>
+                <button type="button" onclick="copyText('${escapeHtml(c.email)}')" class="px-2 py-0.5 rounded border border-slate-300 hover:bg-slate-100 text-[11px] text-slate-600 cursor-pointer">Copy</button>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-full font-semibold ${badgeCls}">${icon} ${escapeHtml(c.category)} — ${escapeHtml(c.label)}</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">${phonesHtml}</div>
+            ${ctxHtml}
+            ${sourcesHtml ? `<div class="text-[11px] text-slate-400 pt-1">Nguồn: ${sourcesHtml}</div>` : ""}
+          </div>`;
+      }).join("");
+    }
+
+    function copyText(txt) {
+      navigator.clipboard.writeText(txt);
+    }
+
+    function copyAllDomainEmails() {
+      if (!lastDomainResult || !lastDomainResult.contacts.length) return;
+      const emails = lastDomainResult.contacts.map((c) => c.email).join("\n");
+      navigator.clipboard.writeText(emails);
+      alert(`Đã copy ${lastDomainResult.contacts.length} địa chỉ email!`);
+    }
+
+    function exportDomainCsv() {
+      if (!lastDomainResult || !lastDomainResult.contacts.length) return;
+      const rows = [["Email", "Phan loai", "Phong ban / Ca nhan", "So dien thoai", "Nguon"]];
+      lastDomainResult.contacts.forEach((c) => {
+        rows.push([
+          c.email,
+          c.category,
+          c.label,
+          (c.phones || []).join(" | "),
+          (c.source_urls || []).join(" | "),
+        ]);
+      });
+      const csv = "\uFEFF" + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `emails_${lastDomainResult.domain}.csv`;
+      a.click();
+    }
+
+    async function runDomainSearch() {
+      const domain = document.getElementById("domain-input").value.trim();
+      const btn = document.getElementById("domain-search-btn");
+      const spinner = document.getElementById("domain-spinner");
+      const label = document.getElementById("domain-btn-label");
+      const statusBox = document.getElementById("domain-status-box");
+      const wrap = document.getElementById("domain-results-wrap");
+
+      btn.disabled = true;
+      spinner.classList.remove("hidden");
+      label.textContent = "Đang tìm kiếm...";
+      statusBox.classList.remove("hidden");
+      statusBox.textContent = "Đang gửi yêu cầu quét domain...";
+      wrap.classList.add("hidden");
+
+      try {
+        const res = await fetch("/api/domain-emails", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ domain }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          alert(data.error || "Domain không hợp lệ.");
+          statusBox.textContent = data.error || "Tìm kiếm thất bại.";
+          return;
+        }
+
+        while (true) {
+          await new Promise((r) => setTimeout(r, 1200));
+          const stRes = await fetch(`/search/status/${data.job_id}`);
+          const st = await stRes.json();
+          statusBox.textContent = st.progress_text || "Đang quét...";
+          if (st.status === "done") {
+            lastDomainResult = st.result;
+            const r = st.result;
+            document.getElementById("domain-summary-badges").innerHTML = `
+              <span class="px-2.5 py-1 rounded-full bg-teal-100 text-teal-800 font-semibold">@${escapeHtml(r.domain)}: ${r.total_emails} email</span>
+              <span class="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 font-medium">🏢 ${r.department_count} phòng ban</span>
+              <span class="px-2.5 py-1 rounded-full bg-purple-100 text-purple-800 font-medium">👤 ${r.individual_count} cá nhân</span>
+              <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">Đã quét ${r.pages_scanned} trang</span>
+            `;
+            const hotBox = document.getElementById("domain-hotlines-box");
+            if (r.all_site_phones && r.all_site_phones.length > 0) {
+              hotBox.classList.remove("hidden");
+              hotBox.innerHTML = `<strong>☎️ Hotline / SĐT chung tìm thấy trên website ${escapeHtml(r.domain)}:</strong> ${r.all_site_phones.map(escapeHtml).join(" • ")}`;
+            } else {
+              hotBox.classList.add("hidden");
+            }
+            wrap.classList.remove("hidden");
+            filterDomainContacts("all");
+            return;
+          }
+          if (st.status === "error") {
+            statusBox.textContent = "Lỗi: " + (st.error || "Không xác định");
+            return;
+          }
+        }
+      } catch (e) {
+        alert("Lỗi kết nối: " + e.message);
+        statusBox.textContent = "Lỗi kết nối: " + e.message;
+      } finally {
+        btn.disabled = false;
+        spinner.classList.add("hidden");
+        label.textContent = "🔎 Tìm kiếm Email & SĐT";
+      }
+    }
+  </script>
+</body>
+</html>
