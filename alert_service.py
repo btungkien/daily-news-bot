@@ -467,6 +467,8 @@ def build_alert_email_content(
     articles: list[dict],
 ) -> tuple[str, str, str]:
     subject = f"[News Alert] {len(articles)} bài viết mới về: {keyword_query}"
+    if len(subject) > 120:
+        subject = f"[News Alert] {len(articles)} bài viết mới"
 
     plain_lines = [
         f"Google Alert - Cập nhật bài viết mới cho từ khóa: {keyword_query}",
@@ -491,7 +493,14 @@ def build_alert_email_content(
             "",
         ])
 
-        esc_summary = html.escape(summary).replace("\n", "<br/>")
+        esc_summary = re.sub(
+            r"^- ([^:\n]+:) (.*)$",
+            lambda match: f"- <strong>{match[1]}</strong> " + (
+                f"<em>{match[2]}</em>" if match[2] == "Chưa có thông tin" else match[2]
+            ),
+            html.escape(summary),
+            flags=re.MULTILINE,
+        ).replace("\n", "<br/>")
         html_cards.append(
             f"""
             <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:14px;">

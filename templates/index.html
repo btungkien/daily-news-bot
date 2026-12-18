@@ -482,6 +482,13 @@
         .replace(/'/g, "&#39;");
     }
 
+    function formatSummary(summary) {
+      return escapeHtml(summary).replace(/^- ([^:\n]+:) (.*)$/gm, (_, label, value) => {
+        const detail = value === "Chưa có thông tin" ? "<em>Chưa có thông tin</em>" : value;
+        return "- <strong>" + label + "</strong> " + detail;
+      });
+    }
+
     function switchMainTab(tab) {
       const valid = ["news", "alerts", "domain"];
       currentMainTab = valid.includes(tab) ? tab : "news";
@@ -655,7 +662,7 @@
             </div>
             <h3 class="text-lg font-bold text-slate-900 mb-2">${escapeHtml(art.title)}</h3>
             ${kwBadges ? `<div class="mb-3 flex flex-wrap gap-1.5">${kwBadges}</div>` : ""}
-            <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-4 text-sm text-slate-700 whitespace-pre-line leading-relaxed mb-4">${escapeHtml(art.summary || "")}</div>
+            <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-4 text-sm text-slate-700 whitespace-pre-line leading-relaxed mb-4">${formatSummary(art.summary)}</div>
             <a href="${escapeHtml(art.link)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-sm font-semibold text-blue-600 hover:text-blue-800">
               Xem bài viết gốc ↗
             </a>
@@ -906,7 +913,7 @@
           mailBadge = `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">⚠️ Chưa gửi được mail → ${escapeHtml(n.email)}</span>`;
         }
         const kwBadge = n.keyword_query ? `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">#${escapeHtml(n.keyword_query)}</span>` : "";
-        const sumHtml = n.summary ? `<div class="bg-slate-50 border border-slate-200/70 rounded-lg p-3 text-slate-700 whitespace-pre-line leading-relaxed">${escapeHtml(n.summary)}</div>` : "";
+        const sumHtml = n.summary ? `<div class="bg-slate-50 border border-slate-200/70 rounded-lg p-3 text-slate-700 whitespace-pre-line leading-relaxed">${formatSummary(n.summary)}</div>` : "";
         return `
           <div class="rounded-xl border ${cardCls} p-4 text-xs space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
